@@ -12,6 +12,15 @@ The next profile discovery operation exposed missing `require.resolve.paths`.
 Implement builtin-null, relative parent and package search-path results; verify
 them through the real module-system factory in an offline regression.
 
+The guest's browser-native Request stripped Host when a Node HTTP handler
+constructed a Fetch request, breaking host-bound authentication even with the
+correct token. A guest-only Request subclass preserves Node-visible headers;
+conforming native implementations are left untouched. Browser network guards
+are not bypassed or disabled.
+
+Response constructors had the corresponding Set-Cookie filtering problem;
+preserve guest server response headers too.
+
 Built on the principle **de-risk the hardest part first**: prove the riskiest
 primitive (synchronous cross-thread access to a shared kernel) before expanding.
 

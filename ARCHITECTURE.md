@@ -416,6 +416,10 @@ Module system:
 - `import.meta.main` uses the loader's entry-module identity in both Node and
   Bun processes. Bun-only `env`, `path`, `dir`, `file` and `resolveSync` stay
   gated on the Bun launcher; they are not Node compatibility members.
+- `node/web-request.js` preserves server-side Host and Set-Cookie metadata
+  inside guest Fetch objects when browser constructors would strip it. Body
+  Content-Type defaults, including multipart boundaries, are retained. Native
+  outbound requests retain browser enforcement.
 
 - `module.js` — the **synchronous CommonJS loader**: `require()` with full
   node_modules resolution, `package.json` `exports`/`imports` conditions, builtin

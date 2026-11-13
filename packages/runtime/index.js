@@ -11,6 +11,7 @@ import { createOs } from "./builtins/os.js";
 import { createProcess } from "./builtins/process.js";
 import { createChildProcess } from "./builtins/child_process.js";
 import { createModuleSystem } from "./module.js";
+import { createNodeRequest, createNodeResponse } from "./node/web-request.js";
 import { createWebSocket } from "./websocket.js";
 import { rewriteDynamicImportToGlobal } from "./esm.js";
 import { isEsbuildInprocActive, esbuildWasmBytes } from "./esbuild-inproc-patch.js";
@@ -1841,6 +1842,8 @@ export function createRuntime({
   // lets `const { Module } = require('module')`, `require('module') === Module`,
   // and monkey-patching `Module.prototype`/`_load`/`_extensions` all behave.
   const Module = moduleSystem.Module;
+  globalThis.Request = createNodeRequest(globalThis.Request, globalThis.Headers);
+  globalThis.Response = createNodeResponse(globalThis.Response, globalThis.Headers);
   Module.Module = Module;
   Module.createRequire = Module.createRequire || ((from) => moduleSystem.makeRequire(path.dirname(typeof from === "string" ? from : "/")));
   // Node exposes `runMain` on the `module` builtin (=== Module.runMain); real
