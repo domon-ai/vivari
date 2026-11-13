@@ -1,5 +1,16 @@
 # Vivari — Roadmap
 
+## 2026-11-13: Preview tunnel cookies
+
+SSE preview opens now carry the same port/path-scoped guest cookie as WebSockets;
+the existing cookie regression also tests SSE and listener fallback. A separate
+embedder error omitted attachPreview(), so no return frames reached the iframe;
+use the SDK's existing attachment API, not another relay implementation.
+
+Preview WebSocket handshakes now receive the existing kernel jar's cookie for
+that exact port/path, with a regression proving no cross-port or sibling-path
+cookie leakage. Both tunnels use the resolved fallback port when needed.
+
 ## 2026-11-13: Node entry identity compatibility
 
 Original DSH's published CLI guards its entry with `import.meta.main`. The

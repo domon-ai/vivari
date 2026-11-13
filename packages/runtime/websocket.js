@@ -61,7 +61,7 @@ function encodeFrame(Buffer, opcode, payload) {
 
 export function createWebSocket({ http, Buffer }) {
   class WebSocket {
-    constructor(url, protocols) {
+    constructor(url, protocols, options = {}) {
       this.url = String(url);
       this.readyState = CONNECTING;
       this.protocol = "";
@@ -96,6 +96,7 @@ export function createWebSocket({ http, Buffer }) {
         "Sec-WebSocket-Key": base64(Buffer, randomBytes(Buffer, 16)),
       };
       if (subprotocols) headers["Sec-WebSocket-Protocol"] = subprotocols;
+      if (typeof options.cookie === 'string' && options.cookie) headers.Cookie = options.cookie;
 
       let req;
       try {

@@ -1112,11 +1112,11 @@ export function createRuntime({
     if (postRaw) postRaw({ type: "ws-out", connId, sub, ...extra });
   };
   const wsRelay = {
-    open(connId, port, path, protocols, attempt = 0) {
+    open(connId, port, path, protocols, attempt = 0, cookie = '') {
       if (wsConns.has(connId)) return;
       let sock;
       try {
-        sock = new WebSocketClient("ws://127.0.0.1:" + (port | 0) + (path || "/"), protocols || undefined);
+        sock = new WebSocketClient("ws://127.0.0.1:" + (port | 0) + (path || "/"), protocols || undefined, { cookie });
       } catch {
         wsOut(connId, "close", { code: 1006 });
         return;
@@ -1140,7 +1140,7 @@ export function createRuntime({
         // socket before it ever opened; retry a few times (the in-VM server is
         // right here, so this settles fast) before giving up on the browser end.
         if (!opened && attempt < 5) {
-          loop.setTimeout(() => this.open(connId, port, path, protocols, attempt + 1), 120);
+          loop.setTimeout(() => this.open(connId, port, path, protocols, attempt + 1, cookie), 120);
           return;
         }
         wsOut(connId, "close", { code: ev.code, reason: ev.reason });
@@ -1172,7 +1172,7 @@ export function createRuntime({
   };
   const dispatchWs = (msg) => {
     if (!msg) return;
-    if (msg.type === "ws-open") wsRelay.open(msg.connId, msg.port, msg.path, msg.protocols);
+    if (msg.type === "ws-open") wsRelay.open(msg.connId, msg.port, msg.path, msg.protocols, 0, msg.cookie);
     else if (msg.type === "ws-in") wsRelay.inbound(msg.connId, msg.data);
     else if (msg.type === "ws-close") wsRelay.close(msg.connId, msg.code, msg.reason);
     loop.wakeNet();
@@ -1197,7 +1197,7 @@ export function createRuntime({
     if (sseConns.delete(connId) && sseLiveness.active > 0) sseLiveness.active--;
   };
   const sseRelay = {
-    open(connId, port, path) {
+    open(connId, port, path, cookie = '') {
       if (sseConns.has(connId)) return;
       let creq;
       try {
@@ -1207,7 +1207,7 @@ export function createRuntime({
             port: port | 0,
             method: "GET",
             path: path || "/",
-            headers: { accept: "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" },
+            headers: { accept: "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", ...(cookie ? { cookie } : {}) },
           },
           (cres) => {
             sseOut(connId, "open", { status: cres.statusCode | 0 });
@@ -1256,7 +1256,7 @@ export function createRuntime({
   };
   const dispatchSse = (msg) => {
     if (!msg) return;
-    if (msg.type === "sse-open") sseRelay.open(msg.connId, msg.port, msg.path);
+    if (msg.type === "sse-open") sseRelay.open(msg.connId, msg.port, msg.path, msg.cookie);
     else if (msg.type === "sse-close") sseRelay.close(msg.connId);
     loop.wakeNet();
   };

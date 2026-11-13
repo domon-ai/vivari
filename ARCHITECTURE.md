@@ -427,6 +427,8 @@ Module system:
   inside guest Fetch objects when browser constructors would strip it. Body
   Content-Type defaults, including multipart boundaries, are retained. Native
   outbound requests retain browser enforcement.
+- Preview WebSocket and SSE opens draw cookies from the kernel's existing
+  destination-port/path jar, after resolving listener fallback routing.
 
 - `module.js` — the **synchronous CommonJS loader**: `require()` with full
   node_modules resolution, `package.json` `exports`/`imports` conditions, builtin

@@ -1782,6 +1782,7 @@ export class Kernel {
         port,
         path: msg.path || "/",
         protocols: msg.protocols || null,
+        cookie: this.cookieJars.get(port)?.header(msg.path || '/') || '',
       });
       return;
     }
@@ -1828,7 +1829,7 @@ export class Kernel {
         return;
       }
       this.sseConns.set(connId, pid);
-      this.postToProc(pid, { type: "sse-open", connId, port, path: msg.path || "/" });
+      this.postToProc(pid, { type: "sse-open", connId, port, path: msg.path || "/", cookie: this._jarFor(port).header(msg.path || "/") });
       return;
     }
     const pid = this.sseConns.get(connId);
