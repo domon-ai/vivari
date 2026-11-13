@@ -130,6 +130,8 @@ export class FsServer {
     // every process's fs traffic one request at a time, so the table is atomic
     // without any locking of its own — see file-locks.js.
     this.fileLocks = new FileLocks();
+    this.remote = null;
+    this.pendingClients = new Set();
   }
 
   // Could a mutation at `path` reach any watcher? Cheap gate for the exists()
@@ -147,6 +149,7 @@ export class FsServer {
    * without a port and rings via a direct message instead.
    */
   register(clientId, sab, port = null) {
+    this.pendingClients.delete(clientId);
     const { ctrl, data } = makeViews(sab);
     this.clients.set(clientId, { ctrl, data, port });
     if (port) {
@@ -157,6 +160,7 @@ export class FsServer {
 
   unregister(clientId) {
     this.clients.delete(clientId);
+    this.pendingClients.delete(clientId);
     // A process that dies mid-transaction must not leave its database locked for
     // every process after it. A clean exit has already released them.
     this.fileLocks.releaseClient(clientId);
@@ -230,11 +234,54 @@ export class FsServer {
   /** Service one pending request sitting in the given client's SAB. */
   service(clientId) {
     const c = this.clients.get(clientId);
-    if (!c) return;
+    if (!c || this.pendingClients.has(clientId)) return;
     const { ctrl, data } = c;
     const opcode = Atomics.load(ctrl, I_OPCODE);
     const { flags, fields } = decodeRequest(data.slice(0, Atomics.load(ctrl, I_REQ_LEN)));
+    const finish = (error) => {
+      if (this.clients.get(clientId) !== c) return;
+      this.pendingClients.delete(clientId);
+      this.reply(c, opcode, flags, fields, clientId, error);
+    };
     try {
+      const ready = this.prepareRemote(opcode, fields);
+      if (ready) {
+        this.pendingClients.add(clientId);
+        return ready.then(() => finish(), error => finish(error));
+      }
+      finish();
+    } catch (error) { finish(error); }
+  }
+
+  prepareRemote(opcode, fields) {
+    if (!this.remote) return;
+    const path = () => decodeBytes(fields[0]);
+    const fdPath = () => this.fdPaths.get(bytesToU32(fields[0]));
+    if (opcode === OP_READ_FILE) return this.remote.ensure(path());
+    if (opcode === OP_FD_READ) { const p = fdPath(); return p ? this.remote.ensure(p) : undefined; }
+    if ([OP_FD_WRITE, OP_FTRUNCATE, OP_FCHMOD, OP_FUTIMES].includes(opcode)) {
+      const p = fdPath(); if (p) this.remote.assertWritable(p); return;
+    }
+    if (opcode === OP_OPEN) {
+      if (bytesToU32(fields[1]) & (3 | O_CREAT | O_TRUNC | 0o2000)) this.remote.assertWritable(path());
+      return;
+    }
+    if (opcode === OP_SYMLINK) { this.remote.assertWritable(decodeBytes(fields[1]), false); return; }
+    if (opcode === OP_RENAME || opcode === OP_LINK) {
+      this.remote.assertWritable(path(), opcode === OP_LINK, opcode === OP_RENAME);
+      this.remote.assertWritable(decodeBytes(fields[1]), false, opcode === OP_RENAME); return;
+    }
+    if (opcode === OP_CHMOD || opcode === OP_UTIMES) {
+      this.remote.assertWritable(path(), bytesToU32(fields[opcode === OP_CHMOD ? 2 : 3]) !== 0); return;
+    }
+    if ([OP_WRITE_FILE, OP_MKDIR, OP_UNLINK, OP_RMDIR].includes(opcode))
+      this.remote.assertWritable(path(), ![OP_UNLINK, OP_RMDIR].includes(opcode), opcode === OP_RMDIR);
+  }
+
+  reply(c, opcode, flags, fields, clientId, error) {
+    const { ctrl, data } = c;
+    try {
+      if (error) throw error;
       const bytes = this.dispatch(opcode, flags, fields, clientId);
       if (bytes.length > data.length) {
         // The response doesn't fit the shared window (e.g. a whole-file read of a
@@ -269,6 +316,7 @@ export class FsServer {
    * lives on this thread now), then the process reads it back with normal fs.
    */
   writeLarge(path, bytes) {
+    this.remote?.assertWritable(path);
     const existed = this.couldNotify(path) ? this.vfs.exists(path) : false;
     this.vfs.write_file(path, bytes);
     const p = this.persistence;
@@ -286,6 +334,7 @@ export class FsServer {
    * cost is one message + one loop instead of N doorbell/Atomics.wait cycles.
    */
   writeBatch(entries, buffer) {
+    for (const entry of entries) this.remote?.assertWritable(entry.path);
     const view = new Uint8Array(buffer);
     const p = this.persistence;
     const madeDirs = new Set();
@@ -341,9 +390,9 @@ export class FsServer {
         return EMPTY;
       }
       case OP_STAT:
-        return encodeString(vfs.stat(s(0)));
+        return encodeString(this.remote ? this.remote.metadata(s(0), vfs.stat(s(0))) : vfs.stat(s(0)));
       case OP_LSTAT:
-        return encodeString(vfs.lstat(s(0)));
+        return encodeString(this.remote ? this.remote.metadata(s(0), vfs.lstat(s(0)), false) : vfs.lstat(s(0)));
       case OP_UNLINK: {
         const path = s(0);
         vfs.unlink(path);
@@ -402,7 +451,7 @@ export class FsServer {
         const existedBefore =
           writable && (oflags & (O_CREAT | O_TRUNC)) !== 0 && this.couldNotify(path) ? vfs.exists(path) : true;
         const fd = vfs.open(path, oflags, bytesToU32(fields[2]));
-        if (this.fdPaths) this.fdPaths.set(fd, path);
+        if (this.fdPaths) this.fdPaths.set(fd, this.remote?.owns(path) ? this.remote.canonical(path) : path);
         if (writable && (oflags & (O_CREAT | O_TRUNC)) !== 0) {
           if (p) p.onWrite(path);
           this.notifyWatch(path, existedBefore ? "change" : "rename");
@@ -414,7 +463,7 @@ export class FsServer {
         vfs.close(fd);
         const path = this.fdPaths.get(fd);
         this.fdPaths.delete(fd);
-        if (path && p) p.onWrite(path); // flush the final contents on close
+        if (path && p && !this.remote?.owns(path)) p.onWrite(path); // flush the final contents on close
         // fs.readFileSync(path) with no encoding goes open()+readSync()+close(), so
         // close is where a body read finishes. Reporting on open() instead would
         // free the file while the fd was still being read.
@@ -434,7 +483,10 @@ export class FsServer {
         return u32ToBytes(n);
       }
       case OP_FSTAT:
-        return encodeString(vfs.fstat(bytesToU32(fields[0])));
+        {
+          const fd = bytesToU32(fields[0]), path = this.fdPaths.get(fd), raw = vfs.fstat(fd);
+          return encodeString(path && this.remote ? this.remote.metadata(path, raw) : raw);
+        }
       case OP_FTRUNCATE: {
         const fd = bytesToU32(fields[0]);
         vfs.ftruncate(fd, bytesToU32(fields[1]));

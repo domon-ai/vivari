@@ -1,5 +1,34 @@
 # Vivari — Roadmap
 
+## 2026-11-13: Network-backed immutable dependencies
+
+Follow-up: optional content-addressed packs reduce small-file round trips without
+altering the Node loader. Verify both pack and file slice, fetch on demand only,
+share concurrent acquisitions, and cap resident pack RAM at 8 MiB. The regression
+also covers invalid bounds, corrupt pack/slice and RAM budget across ten packs.
+The embedder groups only small code within one package; WASM/images/large files
+stay independent. External browser comparison is recorded in SPEC 0186.
+
+Added generic read-only network VFS mounts without changing synchronous Node
+require/fs. The FS Worker hydrates only content reads and parks only that client.
+Layering is materialized RAM → verified browser Cache Storage → verified HTTP
+blob. Metadata stays local. Descriptor hydration retains inode identity; writes
+through aliases/fds/bulk SDK calls cannot mutate the mounted tree. Offline misses
+and corrupt blobs fail rather than returning placeholder files. Public SDK types
+include mount metadata, metrics and EROFS.
+
+`spike-remote-mount` covers metadata-only startup, delayed/deduplicated reads,
+another client's progress, readonly mutations, failed integrity and independent
+version roots sharing content cache. An external embedder additionally started
+the original DSH web profile: 1,990 of 31,062 files / ~28.8 MB loaded, not its
+~132 MB compressed complete snapshot; a reload reused all these blobs. These are
+local measurements, not a WAN performance claim. Per-file waterfall and cache
+eviction remain open; don't solve them by removing optional plugin capabilities.
+The offline fixture also checks directories versus files, request credential/
+redirect policy, corrupt cache eviction, unavailable-cache RAM fallback and
+late replies after client-ID reuse. Browser Cache Storage and actual Rust/worker
+integration still require separate acceptance against the prepared runtime.
+
 ## 2026-11-13: UTF-8 descriptor ownership
 
 Original DSH exposed an actual Node binding bug: FileHandle.writeFile(string)

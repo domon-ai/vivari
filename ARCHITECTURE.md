@@ -1,5 +1,47 @@
 # Vivari — Architecture
 
+## Immutable network mounts
+
+`fs.mountRemote(manifest, {mountPoint, baseUrl})` sends `vv-mount-remote`
+through the kernel to `fs-remote-mount` on the FS Worker; stats use the matching
+`vv-remote-stats` / `fs-remote-stats` pair. Responses retain request IDs and errno.
+There are no new SAB opcodes. `remote-mount.js` installs directories, links and
+zero-body file inodes. FsServer supplies manifest sizes and stable immutable
+mtime; metadata/open operations do not download content. Before content reads,
+it awaits the exact blob in the FS Worker while the calling client's SAB stays
+pending. Other clients remain serviceable, and a removed client cannot receive
+a late reply. The Node loader and its synchronous filesystem contract stay intact.
+The mount result's `files` counts regular files, excluding directories and links.
+An existing file cannot be traversed as a directory, even through `..`; such a
+content read returns `ENOTDIR` without fetching a different normalized target.
+
+Reads use materialized RAM first, then hash-verified Cache Storage, then HTTPS
+`objects/<sha256>` with omitted credentials, bounded length and SHA-256 checking.
+Concurrent equal hashes share an acquisition. Fetch errors never expose empty
+placeholder bytes. Cache write failures fall back to RAM, not failed reads.
+Persistent cache is public code only; private remote drives are not supported.
+Files are materialized whole on first read (maximum 512 MiB), not range-paged.
+
+Canonical-path guards cover mutations, descriptor writes, hard links, bulk SDK
+writes and snapshot restoration. Closing a dependency fd does not mirror it to
+OPFS. Writable projects/profiles live outside immutable mounts. Distinct image
+roots can coexist and share identical cache blobs; selecting compatible app
+versions and migrating writable data remain the embedder's responsibility.
+Cache eviction, remote manifest authenticity and package-level prefetch policy
+are not supplied by this low-level API.
+
+Files may optionally declare `pack: {sha256, size, offset}` in a v1 manifest.
+The content endpoint stays the same: verify a bounded pack (at most 1 MiB), then
+verify the requested file slice independently before materializing its inode.
+Metadata does not fetch packs. Equal pack reads coalesce. Verified packs use
+Cache Storage and an 8 MiB RAM LRU; `residentPackBytes` reports the latter.
+Transport packing does not change file identity. A publisher chooses package
+boundaries and pack size; the runtime does not crawl/preload neighboring packages.
+
+The offline `spike-remote-mount` uses a Node filesystem adapter and a synthetic
+fetcher/cache. It exercises the real FsServer/SAB frames, but does not prove the
+browser Cache Storage implementation, Rust VFS adapter or browser worker wiring.
+
 This document explains how Vivari works end to end: the core constraint it
 solves, the worker topology, the syscall protocol, the filesystem, the process
 model, the Node runtime, networking, native code, and the build. It is the

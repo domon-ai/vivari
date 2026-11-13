@@ -26,7 +26,7 @@ export { KernelBridge, isCrossOriginIsolated, resetVfs } from "./bridge.js";
 // Classes a consumer receives but never constructs. Exported as types only: their
 // constructors take internal transport objects and, in VivariProcess's case, an
 // `execId` that must come from the owning Vivari instance's sequence.
-export type { FileSystemAPI, FSWatcher } from "./fs.js";
+export type { FileSystemAPI, FSWatcher, RemoteMountManifest, RemoteMountOptions, RemoteMountStats } from "./fs.js";
 export type { OutputStream, VivariProcess } from "./process.js";
 export type { PreviewMode, RequestOptions } from "./bridge.js";
 

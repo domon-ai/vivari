@@ -26,7 +26,8 @@ export type VivariFsErrorCode =
   | "ELOOP"
   | "ENOENT"
   | "ENOTDIR"
-  | "ENOTEMPTY";
+  | "ENOTEMPTY"
+  | "EROFS";
 
 /** Codes for failures that are not filesystem syscalls. */
 export type VivariRuntimeErrorCode =
@@ -67,6 +68,7 @@ const FS_CODES: ReadonlySet<string> = new Set<VivariFsErrorCode>([
   "ENOENT",
   "ENOTDIR",
   "ENOTEMPTY",
+  "EROFS",
 ]);
 
 /** Base class for everything the SDK throws. */

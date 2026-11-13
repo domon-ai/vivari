@@ -382,6 +382,19 @@ README.md · roadmap.md · research.md · ARCHITECTURE.md · AGENTS.md
 
 ## Critical gotchas (these have bitten us repeatedly)
 
+### Network mount placeholders must never escape as successful empty reads
+
+Immutable mounts have local metadata/inodes but deferred file bodies. Route all
+content reads through FsServer preparation, including descriptors. Keep awaiting
+fetch/cache work in the FS Worker, not in the synchronous Node loader. Preserve
+the pending client's identity before replying; never stall unrelated clients.
+Guard every new mutation or snapshot/bulk path against mounted roots and aliases.
+Do not persist code placeholders to OPFS. Run `scripts/spike-remote-mount.mjs`.
+Packed files must validate both the object and slice digest/bounds. Keep pack RAM
+bounded and never interpret an invalid pack as permission to return empty bytes.
+Do not normalize an existing file's `/..` traversal into a successful read of a
+different path: it must fail `ENOTDIR` before acquiring any remote content.
+
 ### UTF-8 whole-file bindings receive paths OR numeric descriptors
 
 Vendored Node passes numeric fds to `readFileUtf8` and `writeFileUtf8`, including

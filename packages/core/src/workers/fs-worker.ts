@@ -21,6 +21,7 @@ import initKernel, { VirtualFileSystem } from "../../../vfs/pkg/vivari_vfs.js";
 import { FsServer } from "../../../kernel-host/fs-server.js";
 import { createOpfsPersistence } from "../../../kernel-host/opfs-persistence.js";
 import { createDepCache } from "../../../kernel-host/dep-cache.js";
+import { createRemoteMounts, browserRemoteCache } from "../../../kernel-host/remote-mount.js";
 
 const post = (type, extra, transfer) =>
   self.postMessage({ type, ...extra }, transfer && transfer.length ? transfer : undefined);
@@ -46,6 +47,13 @@ function applyCompression() {
 
 function handle(msg) {
   switch (msg.type) {
+    case "fs-remote-mount":
+    case "fs-remote-stats":
+      try {
+        const result = msg.type === 'fs-remote-mount' ? server.remote.mount(msg.manifest, msg.options) : server.remote.stats();
+        post(msg.type + '-ok', { id: msg.id, result });
+      } catch (err) { post(msg.type + '-err', { id: msg.id, error: String(err?.message || err), code: err?.code }); }
+      break;
     case "fs-register":
       server.register(msg.client, msg.sab, msg.port || null);
       break;
@@ -107,6 +115,7 @@ function handle(msg) {
     case "dep-cache-save":
       (async () => {
         try {
+          server.remote?.assertWritable(msg.dir + '/node_modules', true, true);
           const res = depCache ? await depCache.save(msg.key, msg.dir, msg.aliases || []) : null;
           post("dep-cache-save-ok", { id: msg.id, result: res });
         } catch (err) {
@@ -134,6 +143,7 @@ function handle(msg) {
     case "dep-cache-restore":
       (async () => {
         try {
+          server.remote?.assertWritable(msg.dir + '/node_modules', true, true);
           // Mirror every restored path through the write-behind store so the
           // cache-restored node_modules survives a reload exactly like one a real
           // install produced (which FsServer would have mirrored per-mutation).
@@ -411,6 +421,9 @@ async function createOpfsDepStorage() {
   }
 
   server = new FsServer(vfs, persistence);
+  let remoteCache = null;
+  try { remoteCache = await browserRemoteCache(); } catch { /* RAM-only remote files still work */ }
+  server.remote = createRemoteMounts(vfs, { cache: remoteCache });
   // Tell the kernel when a fetched response body has been fully read, so it can
   // drop its reference and reclaim the scratch file. These bodies live in Wasm
   // memory that never shrinks, so holding them past their single read is a direct

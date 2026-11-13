@@ -57,11 +57,50 @@ export interface FSWatcher extends AsyncIterable<FsChangeEvent> {
   readonly closed: boolean;
 }
 
+/** Immutable dependency metadata. File bodies are fetched only on content read. */
+export interface RemoteMountManifest {
+  version: 1;
+  imageId: string;
+  entries: Array<
+    | { kind: 'dir'; path: string; mode: number }
+    | { kind: 'symlink'; path: string; mode: number; target: string }
+    | { kind: 'file'; path: string; mode: number; size: number; sha256: string; pack?: { sha256: string; size: number; offset: number } }
+  >;
+}
+
+export interface RemoteMountOptions extends FsOperationOptions {
+  mountPoint: string;
+  /** HTTPS or loopback directory URL serving objects/<sha256>. No credentials. */
+  baseUrl: string;
+}
+
+export interface RemoteMountStats {
+  networkRequests: number;
+  networkBytes: number;
+  cacheHits: number;
+  materializedBytes: number;
+  loadedFiles: number;
+  totalFiles: number;
+  cacheWriteErrors: number;
+  residentPackBytes: number;
+}
+
 export class FileSystemAPI {
   private readonly bridge: KernelBridge;
 
   constructor(bridge: KernelBridge) {
     this.bridge = bridge;
+  }
+
+  /** Mount a versioned read-only tree; writable project files remain separate. */
+  async mountRemote(manifest: RemoteMountManifest, options: RemoteMountOptions): Promise<{ imageId: string; mountPoint: string; files: number }> {
+    const reply = unwrap(await this.bridge.request('vv-mount-remote', { manifest, options: { mountPoint: options.mountPoint, baseUrl: options.baseUrl } }, { signal: options.signal }), 'mount', options.mountPoint);
+    return reply.result as { imageId: string; mountPoint: string; files: number };
+  }
+
+  async remoteMountStats(options: FsOperationOptions = {}): Promise<RemoteMountStats> {
+    const reply = unwrap(await this.bridge.request('vv-remote-stats', {}, { signal: options.signal }), 'stat', '/');
+    return reply.result as unknown as RemoteMountStats;
   }
 
   /**

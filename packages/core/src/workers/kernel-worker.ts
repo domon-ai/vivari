@@ -2974,6 +2974,17 @@ self.onmessage = async (event) => {
     return;
   }
 
+  if (m.type === 'vv-mount-remote' || m.type === 'vv-remote-stats') {
+    if (!kernelFsRef) { replyNotReady(m.reqId); return; }
+    try {
+      const result = m.type === 'vv-mount-remote'
+        ? await kernelFsRef.fs.mountRemote(m.manifest, m.options)
+        : await kernelFsRef.fs.remoteMountStats();
+      post('vv-reply', { reqId: m.reqId, ok: true, result });
+    } catch (err) { replyErr(m.reqId, err); }
+    return;
+  }
+
   // Bulk-read a project's source tree (export as zip / shareable URL). Walks the
   // root in-worker — one reply instead of thousands of per-file vv-read-bytes
   // round-trips — excluding node_modules/.git and bounded by file count + bytes.

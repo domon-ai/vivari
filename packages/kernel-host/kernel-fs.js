@@ -272,17 +272,20 @@ export function createKernelFs(fsWorker) {
       if (onBodyConsumed) onBodyConsumed(msg.path);
       return;
     }
-    if (msg.type === "fs-write-large-ok" || msg.type === "fs-write-batch-ok") {
+    if (msg.type === "fs-remote-mount-ok" || msg.type === "fs-remote-stats-ok") {
+      const p = pending.get(msg.id);
+      if (p) { pending.delete(msg.id); p.resolve(msg.result); }
+    } else if (msg.type === "fs-write-large-ok" || msg.type === "fs-write-batch-ok") {
       const p = pending.get(msg.id);
       if (p) {
         pending.delete(msg.id);
         p.resolve(msg.count);
       }
-    } else if (msg.type === "fs-write-large-err" || msg.type === "fs-write-batch-err") {
+    } else if (msg.type === "fs-write-large-err" || msg.type === "fs-write-batch-err" || msg.type === "fs-remote-mount-err" || msg.type === "fs-remote-stats-err") {
       const p = pending.get(msg.id);
       if (p) {
         pending.delete(msg.id);
-        p.reject(new Error(msg.error || "EIO"));
+        p.reject(Object.assign(new Error(msg.error || "EIO"), { code: msg.code }));
       }
     } else if (msg.type === "dep-cache-has-ok") {
       const p = pending.get(msg.id);
@@ -306,6 +309,8 @@ export function createKernelFs(fsWorker) {
 
   const enc = encodeString;
   const fs = {
+    mountRemote: (manifest, options) => depCacheCall('fs-remote-mount', { manifest, options }),
+    remoteMountStats: () => depCacheCall('fs-remote-stats', {}),
     readFile(path) {
       return decodeBytes(readWhole(path));
     },
