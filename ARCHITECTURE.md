@@ -413,6 +413,10 @@ work — it *is* Node's own module code.
 
 Module system:
 
+- `import.meta.main` uses the loader's entry-module identity in both Node and
+  Bun processes. Bun-only `env`, `path`, `dir`, `file` and `resolveSync` stay
+  gated on the Bun launcher; they are not Node compatibility members.
+
 - `module.js` — the **synchronous CommonJS loader**: `require()` with full
   node_modules resolution, `package.json` `exports`/`imports` conditions, builtin
   factories. Everything is sync because the fs under it is sync.
@@ -1749,7 +1753,7 @@ pieces are always on PATH (in `COREUTILS`), not lazily unpacked:
     `createBunRuntime` now also takes a `makeCwdRequire()` factory rooted at the process's
     working directory — the same thing `__ocImport` does for bare specifiers.
 - `packages/runtime/esm.js` — `import.meta`. On top of the Node members (`url`, `filename`,
-  `dirname`, `resolve`) the prelude adds Bun's `dir`/`file`/`path`/`env`/`main`/`resolveSync`,
+  `dirname`, `resolve`, `main`) the prelude adds Bun's `dir`/`file`/`path`/`env`/`resolveSync`,
   **gated on the Bun global being installed**. The gate is behavioural, not cosmetic:
   `import.meta.env` is not a Node member, and aliasing it to `process.env` for every module
   would turn a Vite SSR file's `import.meta.env.MODE` from a TypeError the caller can act on

@@ -1932,7 +1932,9 @@ console.log("== import.meta: the Node members are unconditional, Bun's are gated
   // can act on, and an always-on alias of process.env would make it read
   // `undefined` instead — a wrong answer wearing the right type.
   ok(!("env" in nodeMeta), "import.meta.env is absent under node (it is not a Node member)");
-  ok(!("main" in nodeMeta) && !("dir" in nodeMeta) && !("file" in nodeMeta) && !("path" in nodeMeta), "dir/file/path/main are absent under node too");
+  ok(nodeMeta.main === true, "Node: import.meta.main identifies the process entry");
+  ok(evalMeta(src, stubRequire, { id: "other" }).main === false, "Node: import.meta.main is false in imported modules");
+  ok(!("dir" in nodeMeta) && !("file" in nodeMeta) && !("path" in nodeMeta), "Bun-only dir/file/path remain absent under Node");
 
   globalThis.Bun = { version: BUN_VERSION };
   try {

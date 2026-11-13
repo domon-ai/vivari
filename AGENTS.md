@@ -3078,11 +3078,12 @@ unpacked:
   capability and the spin stays as a documented fallback — a sleep that used to work
   must not start throwing.
 - **`import.meta`** lives in `packages/runtime/esm.js` (`importMetaSource`). Bun's
-  `dir`/`file`/`path`/`env`/`main`/`resolveSync` are added **only when the Bun global
+  `dir`/`file`/`path`/`env`/`resolveSync` are added **only when the Bun global
   is installed**; `import.meta.env` under plain node would turn a Vite SSR file's
   `import.meta.env.MODE` from a loud TypeError into a quiet `undefined`.
-  `import.meta.main` is `require.main === module` through the loader's live entry
-  link — never an argv[1] string compare — and throws if that link is missing.
+  In both Node and Bun, `import.meta.main` is `require.main === module` through
+  the loader's live entry link — never an argv[1] string compare — and throws if
+  that link is missing.
   **The two `resolveSync`s take different second arguments** and are easy to swap:
   `Bun.resolveSync(id, root)` takes a DIRECTORY ("pass `import.meta.dir`"), while
   `import.meta.resolveSync(id, parent)` takes the importing FILE and is defined by

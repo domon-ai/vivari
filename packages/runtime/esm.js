@@ -147,6 +147,9 @@ export function importMetaSource(fileUrl, filename) {
         "if(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(r))return r;" +
         "var n=typeof process!=='undefined'&&process.binding?process.binding('natives'):null;" +
         "return n&&Object.prototype.hasOwnProperty.call(n,r)?'node:'+r:r;}};" +
+    "Object.defineProperty(__oc_meta,'main',{enumerable:true,configurable:true,get:function(){" +
+      "if(!__oc_require||!('main' in __oc_require))throw new Error(" + J(noMain) + ");" +
+      "return __oc_require.main===__oc_module;}});" +
     "if(globalThis.Bun){" +
       // path/dir/file are Bun's names for filename/dirname/basename. `.file` is
       // the basename WITH its extension ("index.tsx"), per Bun's docs.
@@ -163,9 +166,6 @@ export function importMetaSource(fileUrl, filename) {
         "return __oc_require.resolve(s,{paths:[i>0?b.slice(0,i):(i===0?'/':'.')]});};" +
       "Object.defineProperty(__oc_meta,'env',{enumerable:true,configurable:true,get:function(){" +
         "var p=globalThis.process;if(!p)throw new Error(" + J(noProcess) + ");return p.env;}});" +
-      "Object.defineProperty(__oc_meta,'main',{enumerable:true,configurable:true,get:function(){" +
-        "if(!__oc_require||!('main' in __oc_require))throw new Error(" + J(noMain) + ");" +
-        "return __oc_require.main===__oc_module;}});" +
     "}"
   );
 }
