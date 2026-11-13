@@ -11,6 +11,7 @@ import { createOs } from "./builtins/os.js";
 import { createProcess } from "./builtins/process.js";
 import { createChildProcess } from "./builtins/child_process.js";
 import { createModuleSystem } from "./module.js";
+import { createInternalModuleAccess } from "./node/internal-modules.js";
 import { createNodeRequest, createNodeResponse } from "./node/web-request.js";
 import { createWebSocket } from "./websocket.js";
 import { rewriteDynamicImportToGlobal } from "./esm.js";
@@ -1845,6 +1846,10 @@ export function createRuntime({
   globalThis.Request = createNodeRequest(globalThis.Request, globalThis.Headers);
   globalThis.Response = createNodeResponse(globalThis.Response, globalThis.Headers);
   Module.Module = Module;
+  builtins['node-addon-require-builtin'] = createInternalModuleAccess({
+    Module, path, pathToFileURL: nodeModules.require('url').pathToFileURL,
+    fileURLToPath: nodeModules.require('url').fileURLToPath,
+  });
   Module.createRequire = Module.createRequire || ((from) => moduleSystem.makeRequire(path.dirname(typeof from === "string" ? from : "/")));
   // Node exposes `runMain` on the `module` builtin (=== Module.runMain); real
   // tools call it to hand control to another entry in-process. corepack does

@@ -12,6 +12,11 @@ The next profile discovery operation exposed missing `require.resolve.paths`.
 Implement builtin-null, relative parent and package search-path results; verify
 them through the real module-system factory in an offline regression.
 
+Profile boot then reached native internal-module access. A restricted guest
+loader facade supplies CJS identity, resolution and import over the existing
+module system. Native ESM jobs and unknown internals remain explicit errors.
+This is not native binary support or full HMR compatibility.
+
 The guest's browser-native Request stripped Host when a Node HTTP handler
 constructed a Fetch request, breaking host-bound authentication even with the
 correct token. A guest-only Request subclass preserves Node-visible headers;

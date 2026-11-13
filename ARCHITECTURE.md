@@ -416,6 +416,13 @@ Module system:
 - `import.meta.main` uses the loader's entry-module identity in both Node and
   Bun processes. Bun-only `env`, `path`, `dir`, `file` and `resolveSync` stay
   gated on the Bun launcher; they are not Node compatibility members.
+- `node/internal-modules.js` provides a restricted `node-addon-require-builtin`
+  facade over the guest module loader. It does not load native code or expose
+  browser-host internals. Native ES module jobs and unknown internal IDs throw
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`; full Node HMR is not promised.
+  Resolution delegates to guest `require` conditions, not native ESM import
+  conditions. Explicit `.cjs` results report `commonjs`; this is not a complete
+  Node ESM format classifier for ambiguous JavaScript or conditional exports.
 - `node/web-request.js` preserves server-side Host and Set-Cookie metadata
   inside guest Fetch objects when browser constructors would strip it. Body
   Content-Type defaults, including multipart boundaries, are retained. Native
