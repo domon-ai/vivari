@@ -8,6 +8,10 @@ Expose the existing identity getter to Node too; keep Bun-only metadata gated.
 The offline metadata regression covers entry and imported modules in both modes.
 Browser DSH boot remains a separate integration check, not implied by this fix.
 
+The next profile discovery operation exposed missing `require.resolve.paths`.
+Implement builtin-null, relative parent and package search-path results; verify
+them through the real module-system factory in an offline regression.
+
 Built on the principle **de-risk the hardest part first**: prove the riskiest
 primitive (synchronous cross-thread access to a shared kernel) before expanding.
 

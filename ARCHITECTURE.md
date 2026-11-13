@@ -420,6 +420,8 @@ Module system:
 - `module.js` — the **synchronous CommonJS loader**: `require()` with full
   node_modules resolution, `package.json` `exports`/`imports` conditions, builtin
   factories. Everything is sync because the fs under it is sync.
+  `require.resolve.paths()` reports builtin-null, the relative caller directory,
+  or package search directories without reading or loading the target package.
 - `esm.js` — an **ESM→CJS transpiler** (via `es-module-lexer`): rewrites
   `import`/`export`/`import.meta`/dynamic `import()` into our sync CJS at load
   time. Generated identifiers are namespaced (`__oc_require`, `__oc_import`,

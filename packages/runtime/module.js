@@ -455,6 +455,12 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
     // required from each given dir, in order (used by @nestjs/cli to find the
     // project's typescript). Falls back to this module's own dir.
     require.resolve = (request, options) => Module._resolveFilename(request, parent, false, options);
+    require.resolve.paths = (request) => {
+      if (typeof request !== "string") throw new TypeError('The "request" argument must be of type string');
+      if (Module.isBuiltin(request)) return null;
+      if (request === "." || request === ".." || request.startsWith("./") || request.startsWith("../")) return [fromDir];
+      return [...nodeModulesPaths(fromDir), ...Module.globalPaths];
+    };
     require.cache = cache;
     // Live view of the entry module: it's set during runMain AFTER the entry
     // begins compiling, so a static snapshot here would read undefined for the
