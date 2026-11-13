@@ -1,5 +1,18 @@
 # Vivari — Roadmap
 
+## 2026-11-13: UTF-8 descriptor ownership
+
+Original DSH exposed an actual Node binding bug: FileHandle.writeFile(string)
+takes Node's UTF-8 fast path, which reopened its numeric fd as a pathname. The
+atomic temp file could remain empty and be renamed over the real JSON file.
+Honor numeric descriptors in read/write fast paths, preserve their offsets and
+ownership, and reject zero-progress writes rather than spinning. The offline
+`spike-fs-utf8-fd` covers partial writes, Unicode, ownership, offset reads,
+invalid fds and an atomic-replace sequence. A browser guest now passes the same
+open→write→sync→close→rename→read sequence. This does not prove crash durability.
+Zero-stat-size reads now collect chunks through EOF; the offline regression
+compares the shipped binding against real Node using identical stdin pipe bytes.
+
 ## 2026-11-13: Preview tunnel cookies
 
 SSE preview opens now carry the same port/path-scoped guest cookie as WebSockets;

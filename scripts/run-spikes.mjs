@@ -219,6 +219,7 @@ const SPIKES = [
   { name: "require-resolve-paths", file: "spike-require-resolve-paths.mjs", net: false, timeout: 60000 },
   { name: "node-web-request", file: "spike-node-web-request.mjs", net: false, timeout: 60000 },
   { name: "ws-preview-cookie", file: "spike-ws-preview-cookie.mjs", net: false, timeout: 60000 },
+  { name: "fs-utf8-fd", file: "spike-fs-utf8-fd.mjs", net: false, timeout: 60000 },
   { name: "internal-module-access", file: "spike-internal-module-access.mjs", net: false, timeout: 60000 },
   // Module resolver: a missing main/exports.require target falls back to the build
   // that exists (nitro's pruned ESM-only deps). createModuleSystem over host fs, no

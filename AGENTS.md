@@ -382,6 +382,16 @@ README.md · roadmap.md · research.md · ARCHITECTURE.md · AGENTS.md
 
 ## Critical gotchas (these have bitten us repeatedly)
 
+### UTF-8 whole-file bindings receive paths OR numeric descriptors
+
+Vendored Node passes numeric fds to `readFileUtf8` and `writeFileUtf8`, including
+via `fs/promises.FileHandle`. Never reopen them as paths or close caller-owned
+fds: an atomic writer would otherwise rename an empty temp file into place.
+`node scripts/spike-fs-utf8-fd.mjs` covers ownership, offsets, partial writes,
+UTF-8 bytes, zero-stat-size reads through EOF and atomic replacement. A zero
+stat size is not proof of an empty descriptor. Keep changes in the binding,
+not vendored fs.
+
 ### A dead process worker used to be INVISIBLE — and "no output" is still not "dead"
 The single most expensive bug class in this project: a process that stops producing
 output, forever, with no error anywhere. It cost two full rounds of misdiagnosis on

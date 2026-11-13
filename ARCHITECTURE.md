@@ -254,6 +254,11 @@ only wired when `VV_DEBUG` is set, so non-debug runs never allocate it.
   binding contract onto the sync bridge (`stat` fills the shared `statValues`
   Float64Array in place; fd layer via `open`→`fstat`→`read`→`close`), so Node's
   real `lib/fs.js` runs unmodified on top.
+  UTF-8 whole-file fast paths accept paths and caller-owned numeric descriptors,
+  including fs/promises.FileHandle. Descriptor inputs use their current offset
+  and remain open; string paths own the open/close pair. Zero-stat-size inputs
+  read through EOF instead of treating size as an allocation bound. The offline
+  `spike-fs-utf8-fd` covers these paths without editing vendored Node fs code.
 - **Persistence**: the VFS is mirrored to the **Origin Private File System (OPFS)**
   by `opfs-persistence.js` (write-behind). OPFS sync access handles only exist in a
   Worker — hence this lives in the FS worker. On boot it restores the manifest into

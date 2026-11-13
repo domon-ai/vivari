@@ -132,9 +132,27 @@ export function createFsBinding({ sys: rawSys, process }) {
   // Read a whole file through the chunked fd layer (open + read loop + close),
   // used when a file is too large for the single-shot whole-file window (EFBIG).
   const readWholeViaFd = (path) => {
-    const fd = sys.open(path, 0 /* O_RDONLY */, 0);
+    const userFd = typeof path === "number";
+    const fd = userFd ? path : sys.open(path, 0 /* O_RDONLY */, 0);
     try {
       const size = sys.fstat(fd).size >>> 0;
+      // Pipes and pseudo-files may report zero while still carrying bytes.
+      // Like Node's readFile path, read those in chunks until EOF rather than
+      // treating stat.size as an allocation bound for their contents.
+      if (size === 0) {
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const chunk = sys.fdRead(fd, 8192, -1);
+          if (chunk.length === 0) break;
+          chunks.push(new Uint8Array(chunk));
+          total += chunk.length;
+        }
+        const out = new Uint8Array(total);
+        let offset = 0;
+        for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+        return out;
+      }
       const out = new Uint8Array(size);
       let total = 0;
       for (;;) {
@@ -146,7 +164,7 @@ export function createFsBinding({ sys: rawSys, process }) {
       }
       return total === size ? out : out.subarray(0, total);
     } finally {
-      sys.close(fd);
+      if (!userFd) sys.close(fd);
     }
   };
 
@@ -277,6 +295,7 @@ export function createFsBinding({ sys: rawSys, process }) {
 
     // -- whole-file fast paths (used by readFileSync/writeFileSync utf8) --
     readFileUtf8(path /* , flags */) {
+      if (typeof path === "number") return textDecoder.decode(readWholeViaFd(path));
       try {
         // Fast path: one syscall, whole file through the shared window.
         return textDecoder.decode(sys.readFile(path));
@@ -291,13 +310,18 @@ export function createFsBinding({ sys: rawSys, process }) {
       }
     },
     writeFileUtf8(path, data, flags, mode) {
-      const fd = sys.open(path, flags, mode);
+      const userFd = typeof path === "number";
+      const fd = userFd ? path : sys.open(path, flags, mode);
       try {
         const bytes = textEncoder.encode(data);
         let off = 0;
-        while (off < bytes.length) off += sys.fdWrite(fd, bytes.subarray(off), -1);
+        while (off < bytes.length) {
+          const written = sys.fdWrite(fd, bytes.subarray(off), -1);
+          if (written <= 0) throw vvError("EIO", "write");
+          off += written;
+        }
       } finally {
-        sys.close(fd);
+        if (!userFd) sys.close(fd);
       }
       return undefined;
     },
