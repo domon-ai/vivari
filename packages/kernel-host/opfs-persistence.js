@@ -31,7 +31,8 @@
 //                        entry, so the manifest is what recreates them.
 //
 // `access` is a small vfs-bound facade injected by the File System Worker
-// (read/walk/mkdirp/writeFile/symlink); this module never imports the wasm VFS
+// (read/walk/mkdirp/writeFile/symlink, plus optional chmod for mode restore);
+// this module never imports the wasm VFS
 // directly, so it stays environment-agnostic and headless never loads it.
 
 const ROOT_DIR = "vv-vfs";
@@ -493,6 +494,7 @@ export async function createOpfsPersistence({
           if (slash > 0) access.mkdirp(path.slice(0, slash));
           access.symlink(m.t, path);
         }
+        if (m.k !== 'symlink' && typeof access.chmod === 'function' && Number.isInteger(m.m)) access.chmod(path, m.m);
         n++;
         // Report roughly every 5% (min every 200 entries) so a big node_modules
         // restore shows a moving count instead of a long silent stall.

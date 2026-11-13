@@ -217,6 +217,7 @@ const SPIKES = [
   // live bindings (SvelteKit config / astro runtime). Pure parser, no kernel/wasm.
   { name: "esm", file: "spike-esm.mjs", net: false, timeout: 60000 },
   { name: "require-resolve-paths", file: "spike-require-resolve-paths.mjs", net: false, timeout: 60000 },
+  { name: "opfs-mode", file: "spike-opfs-mode.mjs", net: false, timeout: 60000 },
   { name: "node-web-request", file: "spike-node-web-request.mjs", net: false, timeout: 60000 },
   { name: "ws-preview-cookie", file: "spike-ws-preview-cookie.mjs", net: false, timeout: 60000 },
   { name: "fs-utf8-fd", file: "spike-fs-utf8-fd.mjs", net: false, timeout: 60000 },

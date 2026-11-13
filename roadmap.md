@@ -41,6 +41,11 @@ loader facade supplies CJS identity, resolution and import over the existing
 module system. Native ESM jobs and unknown internals remain explicit errors.
 This is not native binary support or full HMR compatibility.
 
+Reopening the browser exposed permission loss: OPFS recorded file modes but
+restore recreated files as 0644. Apply stored modes through the VFS adapter;
+the offline persistence regression preserves a synthetic 0600 credential and
+0700 directory. Do not weaken consumers' owner-only permission checks.
+
 The guest's browser-native Request stripped Host when a Node HTTP handler
 constructed a Fetch request, breaking host-bound authentication even with the
 correct token. A guest-only Request subclass preserves Node-visible headers;

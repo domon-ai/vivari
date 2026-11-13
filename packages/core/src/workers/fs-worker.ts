@@ -210,6 +210,9 @@ function buildAccess(vfs) {
         /* exists */
       }
     },
+    chmod(path, mode) {
+      vfs.set_mode(path, mode, true);
+    },
     writeFile(path, bytes) {
       try {
         vfs.write_file(path, bytes);

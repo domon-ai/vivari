@@ -263,6 +263,9 @@ only wired when `VV_DEBUG` is set, so non-debug runs never allocate it.
   by `opfs-persistence.js` (write-behind). OPFS sync access handles only exist in a
   Worker — hence this lives in the FS worker. On boot it restores the manifest into
   the VFS **before** serving any syscall. Use `?reset` on the demo URL to wipe it.
+  Restore reapplies saved file/directory modes through the access facade's optional
+  `chmod`; symlink modes are not applied to their targets. The browser FS Worker
+  supplies this adapter using the VFS's existing `set_mode` operation.
   Volatile/re-seeded paths are excluded (`fs-worker.js` `IGNORE`: `/bin /tmp /proc
   /dev /etc /usr /var/cache`). The package-manager caches deliberately live in a
   PERSISTED location (`/home/user/.cache` for npm/yarn/corepack, `/home/user/.local/
