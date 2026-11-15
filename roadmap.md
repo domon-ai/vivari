@@ -11867,6 +11867,28 @@ Not done: `vv-depcache/`'s index is one blob with the same shape of race. Two ta
 at once can lose one snapshot's index entry (the blob stays). That costs a reinstall, not a
 broken tree.
 
+## Destroyed same-origin kernels withdraw their preview routes
+
+A saved-preview host disposed its guest and SDK successfully but a subsequent
+fetch of its old preview URL waited beyond the caller's three-second deadline.
+The SDK had removed its relay listener while the SW still remembered its living
+window as a kernel. The ordinary HTTP deadline is 60 seconds for legitimate
+slow first builds; shortening it would not fix the stale route.
+
+Teardown now sends `active: false` with the boot token on the existing
+`vv-kernel-host` message. Existing host/token/frame maps distinguish withdrawal
+from an unknown route; known stale URLs and frames answer 503 without choosing
+another tab. Boot tokens also prevent a late old teardown from withdrawing a
+replacement, or a replacement from reviving the old URL. The existing multitab
+spike first failed four new checks on the original SW and passes after the fix;
+it also drives actual SDK registration/destroy with a fake browser edge.
+Failed withdrawal notification is best-effort: a throwing controller still
+rejects pending SDK requests, emits teardown, removes relays and terminates the
+local worker (four additional regression checks).
+Routing and isolation-policy spikes pass. This is offline regression evidence,
+not a browser acceptance run. SW-eviction fallback, cross-origin port lifecycle
+and already in-flight HTTP timeout behavior remain unchanged.
+
 ## Two Studio tabs on one origin get their own previews (PR #23 + follow-up)
 
 kele23 found that with two Studio tabs on one origin, both running a dev server on 5173,

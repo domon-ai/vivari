@@ -382,6 +382,16 @@ README.md · roadmap.md · research.md · ARCHITECTURE.md · AGENTS.md
 
 ## Critical gotchas (these have bitten us repeatedly)
 
+### A living window is not necessarily a living preview kernel
+
+`KernelBridge.destroy()` must withdraw its `vv-kernel-host` registration before
+detaching the SW relay listener. Otherwise the SW still posts to a live window
+that no longer answers, waiting for the ordinary slow-dev-server deadline.
+Keep explicit withdrawal distinct from an unknown route: known old boot tokens
+and frames must not fall through to another kernel or a later boot in that
+window. Gate with `scripts/spike-sw-multitab.mjs`, which drives the real SDK
+teardown and the real SW routing under Node.
+
 ### Network mount placeholders must never escape as successful empty reads
 
 Immutable mounts have local metadata/inodes but deferred file bodies. Route all

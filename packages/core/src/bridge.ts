@@ -627,6 +627,7 @@ export class KernelBridge {
    * port instead, which doesn't need this.)
    */
   announceKernelHost(): void {
+    if (this.destroyed) return;
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
     // `token` lets the SW tell this tab's previews from another tab's (see
     // sameOriginPreviewUrl).
@@ -706,6 +707,15 @@ export class KernelBridge {
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      try {
+        navigator.serviceWorker.controller?.postMessage({
+          type: "vv-kernel-host", token: this.previewToken, active: false,
+        });
+      } catch {
+        // A redundant/disconnected SW must not prevent local worker cleanup.
+      }
+    }
     this.failPending(new VivariError("ERR_TORN_DOWN", "the Vivari instance was torn down"));
     this.emit({ type: TEARDOWN_MESSAGE });
     for (const dispose of this.disposers.splice(0)) {

@@ -32,7 +32,9 @@ const WILDCARD_MODE = WILDCARD_PORT > 0;
 // hang. In-memory only: if the SW is revived and this is empty, handlePreview
 // falls back to the top-level heuristic (and the host re-announces on each
 // server `listen`, i.e. right before a preview loads).
-const kernelHostIds = new Set();
+// client id -> current boot token; null means explicitly withdrawn. Keep the
+// withdrawal while the window lives so the legacy window heuristic cannot pick it.
+const kernelHostIds = new Map();
 
 // Which kernel a preview FRAME belongs to, by the frame's client id. More than one
 // Vivari kernel can live on one origin — two Studio tabs, each with its own VM and dev
@@ -264,7 +266,7 @@ function broadcastInboundFrame(d, sourceClientId) {
       // ...and, when the kernel that produced the frame is known, only that kernel's
       // own previews: another Studio tab on this origin has no business receiving them.
       const owner = frameKernel.get(c.id);
-      if (sourceClientId && owner && owner !== sourceClientId) continue;
+      if (sourceClientId && frameKernel.has(c.id) && owner !== sourceClientId) continue;
       c.postMessage(d);
     }
   });
@@ -281,7 +283,9 @@ function forwardOutboundFrame(d, sourceClientId) {
   }
   return self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
     const ownerId = sourceClientId ? frameKernel.get(sourceClientId) : null;
-    const k = ownerId ? clients.find((c) => c.id === ownerId) : pickKernelClient(clients);
+    const k = sourceClientId && frameKernel.has(sourceClientId)
+      ? clients.find((c) => c.id === ownerId && isKernelWindow(c))
+      : pickKernelClient(clients);
     if (k) k.postMessage(d);
   });
 }
@@ -317,7 +321,18 @@ self.addEventListener("message", (event) => {
   // handlePreview routes preview HTTP to it even when it's a nested iframe.
   if (d && d.type === "vv-kernel-host") {
     if (event.source && event.source.id) {
-      kernelHostIds.add(event.source.id);
+      const id = event.source.id;
+      if (d.active === false) {
+        // A delayed teardown must not withdraw a newer boot in the same window.
+        if (kernelHostIds.get(id) !== d.token) return;
+        kernelHostIds.set(id, null);
+        keepPrefixByClient.delete(id);
+        for (const [frame, owner] of frameKernel) {
+          if (owner === id) frameKernel.set(frame, null);
+        }
+        return;
+      }
+      kernelHostIds.set(id, d.token || true);
       if (typeof d.token === "string" && d.token) kernelByToken.set(d.token, event.source.id);
     }
     learnIsolationPolicy(event.source && event.source.url, d.documentIsolationPolicy, (p) =>
@@ -364,7 +379,8 @@ const isDevtoolsClient = (c) =>
 const isBridgeClient = (c) =>
   c.url.includes("/__vv-bridge") || c.url.includes("/__vv-preview-boot");
 // A window that can plausibly host a kernel: not a preview, not DevTools, not a bridge.
-const isKernelWindow = (c) => !isPreviewClient(c) && !isDevtoolsClient(c) && !isBridgeClient(c);
+const isKernelWindow = (c) => !isPreviewClient(c) && !isDevtoolsClient(c) && !isBridgeClient(c)
+  && kernelHostIds.get(c.id) !== null;
 
 // Choose how to reach the kernel for a preview request. Mode B routes over the
 // persistent port (`cross: true` → cross-origin response headers); mode A picks the
@@ -374,6 +390,7 @@ const isKernelWindow = (c) => !isPreviewClient(c) && !isDevtoolsClient(c) && !is
 // eviction the port is gone: detect the bridge client, ask the IDE to re-hand a port,
 // and wait briefly for it before giving up. One matchAll to stay cheap in mode A.
 async function resolveKernelSink(event, hintKernelId) {
+  if (hintKernelId === null) return false; // known token from a withdrawn boot
   if (kernelPort)
     return { post: (m, t) => kernelPort.postMessage(m, t || []), cross: true, clientId: null };
   const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
@@ -394,8 +411,11 @@ async function resolveKernelSink(event, hintKernelId) {
   // frame's owner if a navigation recorded one, else the window the request names,
   // accepted only when it can host a kernel.
   const requester = (event && (event.clientId || event.resultingClientId)) || "";
-  const ownerId = hintKernelId || (requester && frameKernel.get(requester)) || requester;
+  const knownFrame = requester && frameKernel.has(requester);
+  const ownerId = hintKernelId || (knownFrame ? frameKernel.get(requester) : requester);
   const owner = ownerId ? clients.find((c) => c.id === ownerId && isKernelWindow(c)) : null;
+  // An attributed request must never be guessed onto a different kernel.
+  if (!owner && (hintKernelId || knownFrame || kernelHostIds.get(requester) === null)) return false;
   const client = owner || pickKernelClient(clients);
   return client
     ? { post: (m, t) => client.postMessage(m, t || []), cross: false, clientId: client.id }
@@ -415,14 +435,14 @@ function pruneRouting(clients, now = Date.now()) {
   const live = new Set(clients.map((c) => c.id));
   for (const [frame, kernel] of frameKernel) {
     const fresh = now - (frameSeenAt.get(frame) || 0) < FRAME_GRACE_MS;
-    if (!live.has(kernel) || (!live.has(frame) && !fresh)) {
+    if ((kernel !== null && !live.has(kernel)) || (!live.has(frame) && !fresh)) {
       frameKernel.delete(frame);
       frameSeenAt.delete(frame);
     }
   }
   for (const [token, kernel] of kernelByToken) if (!live.has(kernel)) kernelByToken.delete(token);
   for (const id of keepPrefixByClient.keys()) if (!live.has(id)) keepPrefixByClient.delete(id);
-  for (const id of kernelHostIds) if (!live.has(id)) kernelHostIds.delete(id);
+  for (const id of kernelHostIds.keys()) if (!live.has(id)) kernelHostIds.delete(id);
 }
 
 // The window that hosts the kernel — a non-preview, non-DevTools, non-bridge
@@ -438,7 +458,7 @@ function pruneRouting(clients, now = Date.now()) {
 // caller show the friendly "connecting…" page instead.
 function pickKernelClient(clients) {
   return (
-    clients.find((c) => kernelHostIds.has(c.id) && isKernelWindow(c)) ||
+    clients.find((c) => kernelHostIds.get(c.id) && isKernelWindow(c)) ||
     clients.find((c) => c.frameType === "top-level" && isKernelWindow(c)) ||
     clients.find(isKernelWindow) ||
     null
@@ -1181,10 +1201,16 @@ self.addEventListener("fetch", (event) => {
     // and any *relative* subresource resolve here.
     // A kernel host's own preview URL names its kernel (see frameKernel). The token is
     // ours, never the app's: record it and take it off before anything else sees it.
-    let kernel = null;
+    let kernel;
     if (url.searchParams.has(KERNEL_PARAM)) {
-      kernel = kernelByToken.get(url.searchParams.get(KERNEL_PARAM)) || null;
+      const token = url.searchParams.get(KERNEL_PARAM);
+      kernel = kernelByToken.get(token);
+      if (kernel && kernelHostIds.get(kernel) !== token) kernel = null;
       url.searchParams.delete(KERNEL_PARAM);
+      if (kernel === null) {
+        event.respondWith(new Response("Vivari kernel is not running\n", { status: 503 }));
+        return;
+      }
       if (event.request.mode === "navigate") {
         // Unknown token (a revived SW lost the map): still redirect, and let the
         // clean navigation fall back to the single-kernel heuristic.
@@ -1502,8 +1528,9 @@ async function servePreview(event, port, route, explicitKeepPrefix, served = {})
   // Reach the kernel. Mode A: the same-origin kernel-host window client this request
   // belongs to. Mode B: the persistent port to the (cross-origin) IDE, reviving it if
   // the SW was evicted. `cross` tells us which CORP/COEP headers the response needs.
-  const sink = await resolveKernelSink(event, route && typeof route === "object" ? route.kernel : null);
+  const sink = await resolveKernelSink(event, route && typeof route === "object" ? route.kernel : undefined);
   if (sink) served.cross = !!sink.cross;
+  if (sink === false) return new Response("Vivari kernel is not running\n", { status: 503 });
   if (!sink) {
     // A top-level preview tab (mode B "Open in new tab") whose kernel we can't
     // reach yet — show a friendly, auto-retrying page instead of a bare 503 or a

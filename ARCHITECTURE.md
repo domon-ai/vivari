@@ -884,6 +884,16 @@ since it is recorded before its document exists). Modes B and C do not need this
 preview origin routes over its single kernel port, and mode C gives each kernel its own
 origins. `scripts/spike-sw-multitab.mjs` gates it.
 
+`KernelBridge.destroy()` withdraws its same-origin registration using the same
+`vv-kernel-host` message with `active: false` and its boot token, before removing
+the relay listener. The host map retains a withdrawn marker while that window
+lives; its existing frame records are marked withdrawn too. Known withdrawn
+token/frame requests return 503 without posting to a dead relay or guessing a
+different tab. A later boot in the same window cannot revive the old token, and
+a delayed teardown cannot withdraw the newer boot. Unknown routes after SW
+eviction retain the existing heuristic; this is not a persisted lease or a
+change to mode-B/C port teardown or in-flight HTTP deadlines.
+
 **Preview iframes start at about:blank, then navigate.** On a fresh page load the
 studio document is fetched before the SW takes control, so a brand-new iframe whose
 *first* navigation is a direct `/preview/<port>/` URL isn't intercepted — the

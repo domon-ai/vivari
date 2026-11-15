@@ -22,6 +22,7 @@ import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
+import { installTsResolve } from "./lib/browser-worker-shim.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SW_SRC = path.join(ROOT, "packages/studio/public/sw.js");
@@ -214,6 +215,101 @@ console.log("\n== routing maps forget clients that are gone ==");
   ok(sw.peek("frameKernel.size") === 0 && sw.peek("frameSeenAt.size") === 0, "frames of a closed tab are dropped");
   ok(sw.peek("kernelByToken.size") === 0, "…and its token");
   ok(sw.peek("keepPrefixByClient.size") === 0 && sw.peek("kernelHostIds.size") === 0, "…and its keep-prefix set and kernel-host entry");
+}
+
+console.log("\n== destroyed kernels withdraw routes without falling through to another tab ==");
+{
+  const sw = loadSw();
+  const b = sw.kernel("tab-B");
+  const a = sw.kernel("tab-A");
+  await sw.message(a, { type: "vv-kernel-host", token: "aaaaaa" });
+  await sw.message(b, { type: "vv-kernel-host", token: "bbbbbb" });
+  await sw.request({ url: "/preview/5173/?__vv_kernel=aaaaaa", mode: "navigate", resultingClientId: "frame-A" });
+  sw.frame("frame-A", "/preview/5173/");
+  await sw.message(a, { type: "vv-kernel-host", token: "aaaaaa", active: false });
+  const stale = await sw.request({ url: "/preview/5173/?__vv_kernel=aaaaaa" });
+  ok(stale.status === 503, `a stale token fails immediately (${stale.status})`);
+  const nav = await sw.request({ url: "/preview/5173/?__vv_kernel=aaaaaa", mode: "navigate", resultingClientId: "new-frame" });
+  ok(nav.status === 503, "a stale navigation refuses instead of redirecting into the heuristic");
+  const frame = await sw.request({ url: "/preview/5173/asset.js", clientId: "frame-A" });
+  ok(frame.status === 503, `a retained frame cannot fall through to tab B (${frame.status})`);
+  await sw.message({ id: "frame-A" }, { type: "vv-ws", dir: "out", sub: "open", connId: 2 });
+  ok(!a.got.some((m) => m.type === "vv-ws") && !b.got.some((m) => m.type === "vv-ws"), "a stale frame's tunnel is not relayed");
+  const live = await sw.request({ url: "/preview/5173/?__vv_kernel=bbbbbb" });
+  ok(servedBy(live) === "tab-B", "the other tab's kernel is unaffected");
+  await sw.message(a, { type: "vv-kernel-host", token: "newaaa" });
+  await sw.message(a, { type: "vv-kernel-host", token: "aaaaaa", active: false });
+  const fresh = await sw.request({ url: "/preview/5173/?__vv_kernel=newaaa" });
+  ok(servedBy(fresh) === "tab-A", "a replacement kernel survives old teardown");
+  const old = await sw.request({ url: "/preview/5173/?__vv_kernel=aaaaaa" });
+  ok(old.status === 503, "a replacement kernel does not revive old token URLs");
+}
+
+console.log("\n== the real SDK withdraws before terminating its worker ==");
+{
+  installTsResolve();
+  const { KernelBridge } = await import("../packages/core/src/bridge.ts");
+  const sw = loadSw();
+  const a = sw.kernel("sdk-tab");
+  const messages = [];
+  const waits = [];
+  const serviceWorker = new EventTarget();
+  serviceWorker.controller = { postMessage(d) {
+    messages.push(d);
+    waits.push(sw.message(a, d));
+  } };
+  serviceWorker.register = async () => {};
+  serviceWorker.ready = Promise.resolve({ active: serviceWorker.controller });
+  const nav = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const worker = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+  let withdrawnAtTermination = false;
+  let terminations = 0;
+  let workerPosts = 0;
+  Object.defineProperty(globalThis, "navigator", { configurable: true, value: { serviceWorker } });
+  Object.defineProperty(globalThis, "Worker", { configurable: true, value: class {
+    postMessage() { workerPosts++; }
+    terminate() { terminations++; withdrawnAtTermination = messages.at(-1)?.active === false; }
+  } });
+  try {
+    const bridge = new KernelBridge();
+    await bridge.registerServiceWorker();
+    await Promise.all(waits);
+    const url = bridge.sameOriginPreviewUrl(5173);
+    const before = await sw.request({ url });
+    ok(servedBy(before) === "sdk-tab", "the SDK's registered URL reaches its kernel");
+    bridge.destroy();
+    bridge.destroy();
+    bridge.announceKernelHost(); // a late listen callback must not revive it
+    serviceWorker.dispatchEvent(new Event("controllerchange"));
+    await Promise.all(waits);
+    const after = await sw.request({ url });
+    ok(after.status === 503, `the same SDK URL refuses after destroy (${after.status})`);
+    ok(withdrawnAtTermination, "withdrawal is posted before worker termination");
+    ok(messages.filter((d) => d.active === false).length === 1 && messages.at(-1).active === false,
+      "teardown is idempotent and late announcements cannot re-register");
+
+    const failingBridge = new KernelBridge();
+    await failingBridge.registerServiceWorker();
+    let teardownEmitted = false;
+    failingBridge.on("vv-teardown", () => { teardownEmitted = true; });
+    const pending = failingBridge.request("unanswered").catch((error) => error.code);
+    serviceWorker.controller.postMessage = () => { throw new DOMException("worker is redundant", "InvalidStateError"); };
+    let destroyError;
+    try { failingBridge.destroy(); } catch (error) { destroyError = error; }
+    failingBridge.destroy();
+    ok(!destroyError, "a failed SW withdrawal cannot escape destroy");
+    ok(terminations === 2 && teardownEmitted, "local teardown emits and terminates even when withdrawal throws");
+    // Do not wait forever if the regression leaves request() pending.
+    const stillPending = Symbol("pending");
+    const result = await Promise.race([pending, Promise.resolve().then(() => stillPending)]);
+    ok(result === "ERR_TORN_DOWN", "pending SDK requests fail even when withdrawal throws");
+    const postsBefore = workerPosts;
+    serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "vv-http", req: {} }, ports: [] }));
+    ok(workerPosts === postsBefore, "the failed withdrawal does not leave the SW relay listener attached");
+  } finally {
+    if (nav) Object.defineProperty(globalThis, "navigator", nav); else delete globalThis.navigator;
+    if (worker) Object.defineProperty(globalThis, "Worker", worker); else delete globalThis.Worker;
+  }
 }
 
 console.log("\nRESULT: " + (failed ? `FAIL (${failed})` : "PASS: each tab's previews are served by that tab"));
