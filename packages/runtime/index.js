@@ -2234,6 +2234,22 @@ export function createRuntime({
       });
       await loop.drive();
       let code = loop.exiting ? loop.exitCode : process.exitCode == null ? 0 : process.exitCode | 0;
+      // The `node` shim runs the user's program through a SECOND runMain call, so
+      // the promise wired above (`started`) is the SHIM's, not the user main's.
+      // When the user main's top-level await rejected, runMain's settle handler
+      // used to swallow the rejection — no hook ever saw it, the pending flag
+      // cleared, and the drain below finished 0 in silence while the program's
+      // real (asynchronous) work had died. Consume runMain's record and report it
+      // through the same Node-fidelity path as a rejected entry: guest
+      // 'unhandledRejection' hooks first, else print the stack and exit 1. A
+      // direct async entry never reaches here with a record (its rejection is
+      // handled by the `started` wiring, which leaves loop.exiting set), and an
+      // explicit process.exit() anywhere in the run wins over all of this.
+      const mainEvalRejection = moduleSystem.consumeMainEvalRejection();
+      if (mainEvalRejection && !loop.exiting) {
+        loop.raiseUnhandledRejection(mainEvalRejection.error, mainEvalRejection.promise);
+        if (loop.exiting) code = loop.exitCode;
+      }
       // The loop ran dry while the entry module was still suspended on a top-level
       // await that will now never resolve. Node calls this out and exits 13, and the
       // reason it bothers is that the alternative is what we used to do: exit 0, in

@@ -238,6 +238,12 @@ const SPIKES = [
   // handing back empty bytes for a file that has content. Pure loader over host
   // fs, no kernel/wasm.
   { name: "empty-main", file: "spike-empty-main.mjs", net: false, timeout: 60000 },
+  // An async main module (top-level await) that REJECTS must leave its error for
+  // the runtime's exit path instead of dying as a silent exit-0 phantom (Run 1g-3,
+  // recovery R414). Pins the runMain rejection record, the nested node-shim
+  // topology, and the untouched sync/empty/completing-main exit-0 shapes. Pure
+  // loader over host fs, no kernel/wasm.
+  { name: "async-main-exit", file: "spike-async-main-exit.mjs", net: false, timeout: 60000 },
   // Import/export/share codecs (P2): zip writer verified with Node's zlib, and
   // the shareable-URL codec round-tripped. Pure web primitives, no kernel/wasm.
   { name: "zip-share", file: "spike-zip-share.mjs", net: false, timeout: 60000 },

@@ -887,6 +887,16 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
   // See the note in runMain: this is what tells run() a program ended suspended.
   let mainPendingPromise = null;
   let mainPendingFile = null;
+  // The rejection of the registered main's evaluation promise, if one happened,
+  // else null. runMain's settle handler used to swallow this on both settle arms
+  // (`.then(settle, settle)`), which defeated the host realm's unhandledRejection
+  // hook — the one path an escaped guest rejection has (see index.js) — and left
+  // `isMainPending()` false, so the runtime's exit path finished 0 having done
+  // none of the work: an async main that started real asynchronous work (an
+  // esbuild wasm build, a network fetch) and FAILED reported as a phantom
+  // success. The exit path consumes this record and reports it the way Node
+  // reports a failed top-level await (see index.js run()).
+  let mainEvalRejection = null;
 
   function runMain(entry) {
     // Debug aid (env-gated): one line per runMain call, part of the
@@ -950,18 +960,34 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
     // than pretending the program succeeded.
     const evaluating = mod.evaluating;
     if (evaluating && typeof evaluating.then === "function") {
+      // A fresh registration starts a clean main-lifecycle record; whatever an
+      // earlier main left behind no longer applies to the program's exit.
+      mainEvalRejection = null;
       mainPendingPromise = evaluating;
       mainPendingFile = filename;
       const settle = () => {
         if (mainPendingPromise === evaluating) mainPendingPromise = null;
       };
-      evaluating.then(settle, settle);
+      const settleRejected = (err) => {
+        // A top-level-await main that REJECTED must not vanish. The bare
+        // `.then(settle, settle)` this replaces handled the rejection right here,
+        // so the host realm never saw it, the pending flag cleared, and a program
+        // whose real work happened after its first await died with exit 0 and no
+        // output — indistinguishable from a successful no-op. Clear the pending
+        // flag exactly like settle, but keep the reason for the exit path.
+        if (mainPendingPromise === evaluating) mainPendingPromise = null;
+        if (mainPendingFile === filename) {
+          mainEvalRejection = { error: err, promise: evaluating, file: filename };
+        }
+      };
+      evaluating.then(settle, settleRejected);
     } else if (mainPendingFile === filename) {
       // Re-running the same main: whatever it was suspended on no longer applies.
       // Any OTHER module finishing must not clear it — `node app.mjs` nests two
       // runMain calls, the /bin/node.js shim around the user's file, and the shim
       // returns last. Clearing on it would erase the only thing worth reporting.
       mainPendingPromise = null;
+      mainEvalRejection = null;
     }
     return evaluating ? evaluating : mod.exports;
   }
@@ -1138,5 +1164,15 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
     setMainModule: (m) => (mainModule = m),
     // True while the main module is still suspended on a top-level await.
     isMainPending: () => mainPendingPromise !== null,
+    // The rejection of the registered main's evaluation — the error a failed
+    // top-level-await main died with — or null. Consumed (and cleared) by the
+    // runtime's exit path so it can report the error instead of exiting 0; the
+    // direct-entry case never reaches here with a record because index.js
+    // already wires the entry promise itself.
+    consumeMainEvalRejection: () => {
+      const rejection = mainEvalRejection;
+      mainEvalRejection = null;
+      return rejection;
+    },
   };
 }
