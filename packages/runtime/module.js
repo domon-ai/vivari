@@ -805,12 +805,22 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
     // otherwise anonymous in the stack. Gated so it's zero-cost in normal runs.
     if (process.env.VV_TRACE_MODULES) {
       try {
+        if (process.env.VIVARI_TRACE_SPAWN) {
+          try {
+            process.stderr.write(`[vv-spawn-trace] eval main start filename=${filename} esm=${isEsm} async=${isAsync}\n`);
+          } catch {}
+        }
         if (isEsm) {
           const ret = runEsm();
           if (isAsync) module.evaluating = ret;
         } else {
           const ret = wrapper.call(module.exports, module.exports, require, module, filename, dirname);
           if (isAsync) module.evaluating = ret;
+        }
+        if (process.env.VIVARI_TRACE_SPAWN) {
+          try {
+            process.stderr.write(`[vv-spawn-trace] eval main returned filename=${filename}\n`);
+          } catch {}
         }
       } catch (e) {
         try {
