@@ -233,6 +233,11 @@ const SPIKES = [
   { name: "debugger", file: "spike-debugger.mjs", net: false, timeout: 60000 },
   // pnpm/cmd-shim bin unwrap — pure parser, no kernel/wasm needed.
   { name: "cmd-shim", file: "spike-cmd-shim.mjs", net: false, timeout: 60000 },
+  // An empty MAIN module still exits 0 like real Node — but says one stderr line
+  // about it now, because that silence is also the signature of a read layer
+  // handing back empty bytes for a file that has content. Pure loader over host
+  // fs, no kernel/wasm.
+  { name: "empty-main", file: "spike-empty-main.mjs", net: false, timeout: 60000 },
   // Import/export/share codecs (P2): zip writer verified with Node's zlib, and
   // the shareable-URL codec round-tripped. Pure web primitives, no kernel/wasm.
   { name: "zip-share", file: "spike-zip-share.mjs", net: false, timeout: 60000 },

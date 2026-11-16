@@ -569,6 +569,22 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
     let source = providedSource != null ? providedSource : fs.readFileSync(filename, "utf8");
     if (source.charCodeAt(0) === 0xfeff) source = source.slice(1); // strip BOM
     if (source.startsWith("#!")) source = "//" + source.slice(2); // neutralize shebang
+    // An empty MAIN module compiles to a wrapper whose body does nothing, so the
+    // program exits 0 having printed nothing — real Node's exact behaviour, and
+    // kept. But that silence is indistinguishable from a read/mount layer handing
+    // back empty bytes for a file that has content, which turns "my program did
+    // nothing" into an undebuggable phantom success (exit 0, zero output, zero
+    // artifacts). Say WHY once on stderr when the entry path hits it — required
+    // modules stay silent (an empty dep is unremarkable), and the exit semantics
+    // do not change: this is a warning, not an error. Only a truly empty source
+    // warns; whitespace/comment-only files still run (and stay) silent like in
+    // Node. Guarded like the [vv-module-throw] line below — process.stderr
+    // routes through the kernel and must never turn a warning into a crash.
+    if (source.length === 0 && module.main) {
+      try {
+        process.stderr.write(`Warning: empty main module ${filename}\n`);
+      } catch {}
+    }
 
     // Transparent in-process esbuild service: rewrite esbuild-wasm's lib/main.js
     // so its Go service runs in this thread instead of spawning a child whose
