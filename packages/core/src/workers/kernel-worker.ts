@@ -1270,6 +1270,20 @@ async function spawnProcess(execId, command, args, cwd, extraEnv) {
   execByPid.set(pid, execId);
   pidByExec.set(execId, pid);
   post("proc-started", { execId, pid });
+  // Debug aid (env-gated, zero-cost otherwise): the first marker of the
+  // VIVARI_TRACE_SPAWN chain. Reaching this line proves the whole synchronous
+  // front of the SDK spawn path — the request arrived, ensureCommandLoaded
+  // resolved, launch() resolved the program, created the process and constructed
+  // its worker (init already posted) — so a traced process that later produces
+  // nothing can be localized by whichever subsequent marker is missing (see
+  // process-worker.ts, boot.js, module.js and the coreutils `node` shim). Routed
+  // through the process's own stderr so it lands in the caller's captured output.
+  if (env.VIVARI_TRACE_SPAWN === "1")
+    post("proc-out", {
+      execId,
+      stream: "stderr",
+      chunk: `[vv-spawn-trace] spawn pid=${pid} command=${JSON.stringify(command)} argv=${JSON.stringify(args)} cwd=${dir}\n`,
+    });
 }
 
 async function openTerminal(terminalId, cwd, demoId, run) {

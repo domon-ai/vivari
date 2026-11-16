@@ -614,6 +614,16 @@ if (evalCode != null) {
 } else {
   const abs = path.resolve(process.cwd(), entry);
   process.argv = ['node', abs, ...rest]; // script sees argv[1] = its own path
+  // Debug aid (env-gated): the shim marker of the VIVARI_TRACE_SPAWN chain —
+  // proves the shim's flag/argv gauntlet parsed an entry and is handing it to
+  // runMain, so a traced spawn whose last marker is runMain(/bin/node.js) died
+  // inside THIS parsing (REPL/stdin/watch/check/-e misroute) rather than in the
+  // module loader.
+  if (process.env.VIVARI_TRACE_SPAWN === '1') {
+    try {
+      process.stderr.write('[vv-spawn-trace] node-shim entry=' + entry + ' abs=' + abs + ' rest=' + JSON.stringify(rest) + '\\n');
+    } catch (e) {}
+  }
   // runMain, not require: the entry has to BE the main module. \`require(abs)\` loaded
   // it as an ordinary child of this shim, so \`require.main\` stayed /bin/node.js and
   // the \`if (require.main === module)\` guard that half of npm's CLIs are built

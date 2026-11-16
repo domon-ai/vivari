@@ -586,6 +586,23 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
     } else {
       source = fs.readFileSync(filename, "utf8");
     }
+    // Debug aid (env-gated): the deepest marker of the VIVARI_TRACE_SPAWN chain —
+    // proves compile() was REACHED for the main module and records what the loader
+    // actually read (byte length + first 40 bytes as hex, before the BOM/shebang
+    // rewrites below), so a degenerate read (empty, truncated, foreign bytes)
+    // names itself against the host-side copy instead of surfacing as the
+    // exit-0 zero-output phantom that motivated EVFSREADMISMATCH above. Required
+    // modules stay untraced: only the entry read is ever in question.
+    if (module.main && process.env.VIVARI_TRACE_SPAWN === "1") {
+      try {
+        let head = "";
+        for (let i = 0; i < 40 && i < source.length; i++)
+          head += (source.charCodeAt(i) & 0xff).toString(16).padStart(2, "0");
+        process.stderr.write(
+          `[vv-spawn-trace] compile main filename=${filename} bytes=${source.length} head40=${head}${providedSource != null ? " (provided)" : ""}\n`,
+        );
+      } catch {}
+    }
     if (source.charCodeAt(0) === 0xfeff) source = source.slice(1); // strip BOM
     if (source.startsWith("#!")) source = "//" + source.slice(2); // neutralize shebang
     // A MAIN module with no executable content (empty, BOM/whitespace/comment-only,
@@ -862,6 +879,17 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
   let mainPendingFile = null;
 
   function runMain(entry) {
+    // Debug aid (env-gated): one line per runMain call, part of the
+    // VIVARI_TRACE_SPAWN chain. `node` inside the VM is itself a shim
+    // (/bin/node.js) that calls runMain AGAIN for the user's file, so a healthy
+    // traced spawn prints this marker TWICE — once for the shim, once for the
+    // entry. A first line without a second localizes a silent exit to the shim's
+    // own flag/argv parsing (see the node-shim marker in coreutils.js).
+    if (process.env.VIVARI_TRACE_SPAWN === "1") {
+      try {
+        process.stderr.write(`[vv-spawn-trace] runMain entry=${entry} cwd=${process.cwd()}\n`);
+      } catch {}
+    }
     const abs = entry.startsWith("/") ? entry : path.resolve(process.cwd(), entry);
     const dir = path.dirname(abs);
     const r = resolveFilename(abs, dir);

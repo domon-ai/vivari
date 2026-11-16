@@ -595,6 +595,10 @@ export class Kernel {
       // project it was started in — even for a manually run `npm start` that has no
       // VV_RUN wiring (see kernel-worker's projectDirForPid).
       cwd: spec.cwd,
+      // Launch env, kept like `args` so the VIVARI_TRACE_SPAWN exit marker (see
+      // finalize) can gate on the same flag that armed the run — the kernel has no
+      // other way to know this process was traced.
+      env: spec.env || {},
       // Signals this process has a live `process.on(...)` listener for. The guest
       // announces changes as they happen (signal-listen below); anything not in
       // here gets the default action — terminate now — so a process that ignores
@@ -981,6 +985,21 @@ export class Kernel {
     const proc = this.procs.get(pid);
     if (!proc || proc.finalized) return;
     proc.finalized = true;
+    // Debug aid (env-gated): the terminal marker of the VIVARI_TRACE_SPAWN chain.
+    // The spawn/process-worker/boot/runMain/compile markers (kernel-worker.ts,
+    // process-worker.ts, boot.js, module.js, the coreutils `node` shim) prove how
+    // far a traced process got; this one proves how it ended, so a silent exit-0
+    // can be told apart from a process that never finalized at all. Routed through
+    // the process's own stderr sink, so it lands wherever that process's output
+    // goes (captured stream, terminal, or host sink).
+    if (proc.env && proc.env.VIVARI_TRACE_SPAWN === "1") {
+      try {
+        this.stderr(
+          `[vv-spawn-trace] exit pid=${pid} code=${code}${signal ? " signal=" + signal : ""}${error ? " error=" + String(error).slice(0, 120) : ""}\n`,
+          pid,
+        );
+      } catch {}
+    }
     // However we got here — the process exited on its own, a grace window ran
     // out, something killed it outright — any armed grace timer is now moot.
     if (proc.graceTimer != null) {

@@ -119,6 +119,17 @@ const flushBeforeReady = (c) => {
 parentPort.on("message", (msg) => {
   if (msg.type === "init") {
     selfPid = (msg.spec && msg.spec.pid) | 0;
+    // Debug aid (env-gated): the Node twin of the browser process-worker marker in
+    // packages/core/src/workers/process-worker.ts, kept in step so headless spikes
+    // exercise the same VIVARI_TRACE_SPAWN chain the browser does.
+    if (msg.spec && msg.spec.env && msg.spec.env.VIVARI_TRACE_SPAWN === "1") {
+      try {
+        parentPort.postMessage({
+          type: "stderr",
+          chunk: `[vv-spawn-trace] process-worker pid=${selfPid} init received program=${msg.spec.programPath} argv=${JSON.stringify(msg.spec.args || [])}\n`,
+        });
+      } catch {}
+    }
     bootProcess({
       sab: msg.sab,
       spec: msg.spec,

@@ -135,6 +135,21 @@ self.onmessage = async (event) => {
   const { type, sab, spec, fsPort, threadPort, codecModule, cryptoModule, debugSab, debugLang } = event.data;
   if (type === "init") {
     selfPid = (spec && spec.pid) | 0;
+    // Debug aid (env-gated): the first marker INSIDE the process worker, part of
+    // the VIVARI_TRACE_SPAWN chain (see kernel-worker.ts for the spawn-side one).
+    // If the kernel logged the spawn but this line never appears, the worker was
+    // created but its module graph never evaluated or the init message never
+    // landed — the loud sibling of that case is the worker-error handling in
+    // kernel-worker.ts (a graph failure reports itself unless the worker died
+    // without any event at all).
+    if (spec && spec.env && spec.env.VIVARI_TRACE_SPAWN === "1") {
+      try {
+        toKernel({
+          type: "stderr",
+          chunk: `[vv-spawn-trace] process-worker pid=${selfPid} init received program=${spec.programPath} argv=${JSON.stringify(spec.args || [])}\n`,
+        });
+      } catch {}
+    }
     const { makeZStream, cryptoCodec } = buildCodecs(codecModule, cryptoModule);
     bootProcess({
       sab,

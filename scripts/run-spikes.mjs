@@ -305,6 +305,12 @@ const SPIKES = [
   // twin (scripts/kernel-worker.mjs), so needsWasm.
   { name: "large-fs-payloads", file: "spike-large-fs-payloads.mjs", net: false, needsWasm: true, timeout: 120000 },
   { name: "worker-pool", file: "spike-worker-pool.mjs", net: false, needsWasm: true, timeout: 120000 },
+  // The VIVARI_TRACE_SPAWN chain: one env-gated stderr marker per spawn layer
+  // (spawn / process-worker / boot / runMain / compile / node-shim / exit), so a
+  // silent process death can name the layer it stopped at. Pins the healthy
+  // chain's order, the OFF gate, back-to-back spawns in one kernel, and the
+  // degenerate-main case recording its own bytes. Needs the kernel, so needsWasm.
+  { name: "spawn-trace", file: "spike-spawn-trace.mjs", net: false, needsWasm: true, timeout: 120000 },
   { name: "node-cli", file: "spike-node-cli.mjs", net: false, needsWasm: true, timeout: 120000 },
   // The interactive prompts. Slower than its assertion count suggests: a REPL is
   // driven by keystrokes and every check has to wait for the guest's next turn,

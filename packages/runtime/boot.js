@@ -118,6 +118,17 @@ export function bootProcess({
 
   // run() is async (it drives the event loop). Report the exit code when it
   // settles; a server process simply never settles (it stays alive).
+  // Debug aid (env-gated): the boot marker of the VIVARI_TRACE_SPAWN chain —
+  // proves the runtime was constructed and resolved its argv, and names the
+  // exact program run() is about to load. The layer between process-worker init
+  // and runMain; see module.js for the markers on the far side.
+  if (spec.env && spec.env.VIVARI_TRACE_SPAWN === "1") {
+    try {
+      send("stderr", {
+        chunk: `[vv-spawn-trace] boot pid=${spec.pid} run program=${spec.programPath} argv=${JSON.stringify([spec.programPath, ...(spec.args || [])])} cwd=${spec.cwd || "/"}\n`,
+      });
+    } catch {}
+  }
   runtime.run(spec.programPath).then(
     (code) => send("exit", { code: code | 0 }),
     (err) => {
