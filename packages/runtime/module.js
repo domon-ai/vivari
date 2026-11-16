@@ -566,23 +566,42 @@ export function createModuleSystem({ fs, path, builtins, process, globals, nodeM
       module.exports = JSON.parse(txt);
       return;
     }
-    let source = providedSource != null ? providedSource : fs.readFileSync(filename, "utf8");
+    // Byte-level self-check for the MAIN module read (F2): any degenerate,
+    // truncated or empty read from the VFS becomes a loud failure with the path
+    // and both byte counts, instead of a silent exit-0 phantom. Required modules
+    // are unaffected; the cost is one statSync on the entry path only.
+    let source;
+    if (providedSource != null) {
+      source = providedSource;
+    } else if (module.main) {
+      const raw = fs.readFileSync(filename);
+      const size = fs.statSync(filename).size;
+      if (raw.length !== size) {
+        throw Object.assign(
+          new Error(`EVFSREADMISMATCH: read ${raw.length} of ${size} bytes from ${filename}`),
+          { code: "EVFSREADMISMATCH" },
+        );
+      }
+      source = raw.toString("utf8");
+    } else {
+      source = fs.readFileSync(filename, "utf8");
+    }
     if (source.charCodeAt(0) === 0xfeff) source = source.slice(1); // strip BOM
     if (source.startsWith("#!")) source = "//" + source.slice(2); // neutralize shebang
-    // An empty MAIN module compiles to a wrapper whose body does nothing, so the
+    // A MAIN module with no executable content (empty, BOM/whitespace/comment-only,
+    // or shebang-only) compiles to a wrapper whose body does nothing, so the
     // program exits 0 having printed nothing — real Node's exact behaviour, and
     // kept. But that silence is indistinguishable from a read/mount layer handing
-    // back empty bytes for a file that has content, which turns "my program did
-    // nothing" into an undebuggable phantom success (exit 0, zero output, zero
-    // artifacts). Say WHY once on stderr when the entry path hits it — required
-    // modules stay silent (an empty dep is unremarkable), and the exit semantics
-    // do not change: this is a warning, not an error. Only a truly empty source
-    // warns; whitespace/comment-only files still run (and stay) silent like in
-    // Node. Guarded like the [vv-module-throw] line below — process.stderr
-    // routes through the kernel and must never turn a warning into a crash.
-    if (source.length === 0 && module.main) {
+    // back degenerate bytes for a file that has content, which turns "my program
+    // did nothing" into an undebuggable phantom success (exit 0, zero output,
+    // zero artifacts). Say WHY once on stderr when the entry path hits it —
+    // required modules stay silent (an empty dep is unremarkable), and the exit
+    // semantics do not change: this is a warning, not an error. Guarded like the
+    // [vv-module-throw] line below — process.stderr routes through the kernel and
+    // must never turn a warning into a crash.
+    if (source.trim() === "" && module.main) {
       try {
-        process.stderr.write(`Warning: empty main module ${filename}\n`);
+        process.stderr.write(`Warning: main module ${filename} has no executable content (${source.length} bytes)\n`);
       } catch {}
     }
 

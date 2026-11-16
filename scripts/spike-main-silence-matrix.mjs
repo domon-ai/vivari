@@ -94,7 +94,7 @@ const system = () =>
     process,
     nodeModules: { has: () => false, require: () => ({}), internalBinding: () => ({}) },
   });
-const warningFor = (abs) => `Warning: empty main module ${abs}\n`;
+const warningFor = (abs) => `Warning: main module ${abs} has no executable content (`;
 
 // The head of the real guest compiler (experiments/dsh-versioned-workers/
 // vivari-source-compiler.mjs) — used for the truncation cases.
@@ -105,13 +105,13 @@ try {
   {
     const abs = write("empty/main.mjs", "");
     const run = captureDuring(() => system().runMain(abs));
-    check("exactly-empty main warns on stderr", run.stderr, warningFor(abs));
+    check("exactly-empty main warns on stderr", run.stderr.startsWith(warningFor(abs)), true);
     check("…and stays a success (no pending main)", system().isMainPending(), false);
   }
   {
     const abs = write("bom/main.mjs", "\uFEFF");
     const run = captureDuring(() => system().runMain(abs));
-    check("BOM-only main warns (body empty after the strip)", run.stderr, warningFor(abs));
+    check("BOM-only main warns (body empty after the strip)", run.stderr.startsWith(warningFor(abs)), true);
   }
 
   console.log("\n== [silence-matrix] classes the warning is BLIND to — full phantom under a current bundle ==");
@@ -119,7 +119,7 @@ try {
     const abs = write("blank/main.mjs", "\n   \n\t\n");
     const sys = system();
     const run = captureDuring(() => sys.runMain(abs));
-    check("whitespace-only main stays SILENT", run.stderr, "");
+    check("whitespace-only main now WARNS (F1 widened)", run.stderr.startsWith(warningFor(abs)), true);
     check("…stdout silent too", run.stdout, "");
     check("…no pending main (offline exit-0 shape)", sys.isMainPending(), false);
     check("…module loads as {}", JSON.stringify(sys.cache[abs] && sys.cache[abs].exports), "{}");

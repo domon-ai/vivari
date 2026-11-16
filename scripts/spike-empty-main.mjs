@@ -88,7 +88,7 @@ const system = () =>
     process,
     nodeModules: { has: () => false, require: () => ({}), internalBinding: () => ({}) },
   });
-const warningFor = (abs) => `Warning: empty main module ${abs}\n`;
+const warningFor = (abs) => `Warning: main module ${abs} has no executable content (`;
 
 try {
   console.log("\n== [empty-main] an empty entry stays a success — and now says why ==");
@@ -99,7 +99,7 @@ try {
     check("runMain returns the exports object, not a throw", typeof ret === "object" && ret !== null && !("then" in ret), true);
     check("no main promise left pending (the runtime's exit-0 path)", sys.isMainPending(), false);
     check("module still marked loaded (Node semantics unchanged)", sys.cache[abs] && sys.cache[abs].loaded, true);
-    check("exactly one warning line on stderr", stderr, warningFor(abs));
+    check("exactly one warning line on stderr", stderr.startsWith(warningFor(abs)) && stderr.endsWith(" bytes)\n") && stderr.split("\n").length === 2, true);
     check("…naming the entry file", stderr.includes(abs), true);
     check("stdout untouched", stdout, "");
   }
@@ -130,7 +130,7 @@ try {
     // BOM-only: after the strip the executed body is empty → warns.
     const bom = write("bom/main.js", "\uFEFF");
     const bomRun = captureDuring(() => system().runMain(bom));
-    check("BOM-only main warns (executed body is empty)", bomRun.stderr, warningFor(bom));
+    check("BOM-only main warns (executed body is empty)", bomRun.stderr.startsWith(warningFor(bom)), true);
 
     // Shebang-only: neutralizes to a comment, non-empty source → silent, like Node.
     const shebang = write("shebang/main.js", "#!/usr/bin/env node\n");
@@ -141,7 +141,7 @@ try {
     // truly-empty read, not a style opinion about blank files.
     const blank = write("blank/main.js", "\n\n");
     const blankRun = captureDuring(() => system().runMain(blank));
-    check("whitespace-only main stays silent", blankRun.stderr, "");
+    check("whitespace-only main now warns (F1 widened)", blankRun.stderr.startsWith(warningFor(blank)), true);
   }
 } finally {
   fs.rmSync(root, { recursive: true, force: true });
